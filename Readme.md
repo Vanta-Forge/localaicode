@@ -8,6 +8,13 @@ Built on top of [`@mlc-ai/web-llm`](https://github.com/mlc-ai/web-llm),
 with persistent chat history, universal file parsing, and offline-capable
 model caching.
 
+> **Made by [Vanta-Forge](https://github.com/Vanta-Forge) — Archisman Sakhari, a Class 10 student.**
+> This project is **open source** — you are free to use, modify, and
+> distribute it in any way you want.
+>
+> 🌐 **Live demo (hosted on GitHub Pages):**
+> **https://vanta-forge.github.io/localaicode/**
+
 ---
 
 ## ✨ Features
@@ -22,6 +29,16 @@ model caching.
 | **🗂️ History** | Auto-saved sessions in **IndexedDB**, with JSON export/import |
 | **📦 Offline Model Cache** | Weights cached in **IndexedDB** via WebLLM — instant on subsequent loads |
 | **📱 Responsive UI** | Dark theme, mobile-friendly layout |
+
+---
+
+## 🌐 Live Demo
+
+The site is hosted on **GitHub Pages** and can be viewed directly:
+
+> **🔗 https://vanta-forge.github.io/localaicode/**
+
+GitHub Pages serves over HTTPS automatically, which is required for WebGPU.
 
 ---
 
@@ -240,11 +257,21 @@ Typical token generation speed for **Qwen2.5-Coder 3B (4-bit)**:
 
 ---
 
-## 📜 License
+## 📜 License & Usage
 
-This project is provided as-is for personal and educational use.
+This project is **open source** and provided as-is. You are free to use,
+modify, distribute, and build upon it **in any way you want** — personal,
+educational, or commercial. No permission is needed.
+
 Third-party libraries retain their respective licenses
 (WebLLM, PDF.js, Mammoth.js, SheetJS, Tesseract.js).
+
+---
+
+## 👤 Author
+
+**Archisman Sakhari** — Class 10 student
+**Organization:** [Vanta-Forge](https://github.com/Vanta-Forge)
 
 ---
 
@@ -256,4 +283,4 @@ Third-party libraries retain their respective licenses
 
 ---
 
-**Made with ❤️ for local-first, private AI.**
+**Made with ❤️ for local-first, private AI — by Vanta-Forge.**
