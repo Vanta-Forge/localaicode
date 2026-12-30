@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Qwen2.5-Coder 3B — Browser Coding Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0d1117; color: #e6edf3;
+      display: flex; flex-direction: column; height: 100vh;
+    }
+    header {
+      padding: 0.9rem 1.5rem; background: #161b22;
+      border-bottom: 1px solid #30363d;
+      display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 600; }
+    #status { font-size: 0.8rem; padding: 0.25rem 0.75rem; border-radius: 999px; background: #21262d; color: #8b949e; }
+    #status.loading { background: #1f6feb22; color: #58a6ff; }
+    #status.ready   { background: #23863622; color: #3fb950; }
+    #status.error   { background: #f8514922; color: #f85149; }
+
+    .tabs { display: flex; gap: 0.25rem; margin-left: auto; }
+    .tab { background: transparent; border: 1px solid #30363d; color: #8b949e; padding: 0.4rem 0.9rem; border-radius: 6px; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
+    .tab:hover { color: #e6edf3; border-color: #8b949e; }
+    .tab.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+    .btn-secondary { background: #21262d; border: 1px solid #30363d; color: #e6edf3; padding: 0.4rem 0.9rem; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+    .btn-secondary:hover { border-color: #1f6feb; }
+
+    .view { display: none; flex: 1; flex-direction: column; min-height: 0; }
+    .view.active { display: flex; }
+
+    #doc-bar { padding: 0.6rem 1.5rem; background: #161b22; border-bottom: 1px solid #30363d; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; font-size: 0.85rem; }
+    #doc-bar label { background: #21262d; border: 1px solid #30363d; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    #doc-bar label:hover { border-color: #1f6feb; }
+    #doc-bar input[type="file"] { display: none; }
+    #doc-info { color: #8b949e; }
+    #clear-doc { background: transparent; border: 1px solid #30363d; color: #f85149; padding: 0.25rem 0.6rem; border-radius: 6px; cursor: pointer; font-size: 0.8rem; display: none; }
+    #clear-doc:hover { border-color: #f85149; }
+
+    /* Attachment chip above the input */
+    #attachment-bar { display: none; padding: 0.5rem 1.5rem; background: #0d1117; border-top: 1px solid #30363d; align-items: center; gap: 0.75rem; font-size: 0.85rem; }
+    #attachment-bar.visible { display: flex; }
+    .attachment-chip {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: #1f6feb22; border: 1px solid #1f6feb; color: #58a6ff;
+      padding: 0.35rem 0.75rem; border-radius: 999px; font-size: 0.8rem; font-weight: 500;
+    }
+    .attachment-chip button {
+      background: transparent; border: none; color: #58a6ff; cursor: pointer;
+      font-size: 1rem; line-height: 1; padding: 0;
+    }
+    .attachment-chip button:hover { color: #f85149; }
+    #attachment-meta { color: #8b949e; font-size: 0.75rem; }
+
+    #chat { flex: 1; overflow-y: auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+    .msg { max-width: 85%; padding: 0.75rem 1rem; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+    .msg.user { align-self: flex-end; background: #1f6feb; color: #fff; }
+    .msg.assistant { align-self: flex-start; background: #161b22; border: 1px solid #30363d; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+    .msg.system { align-self: center; background: #21262d; border: 1px dashed #30363d; color: #8b949e; font-size: 0.8rem; }
+
+    #input-area { padding: 1rem 1.5rem; background: #161b22; border-top: 1px solid #30363d; display: flex; gap: 0.75rem; }
+    #prompt { flex: 1; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font-size: 0.95rem; resize: none; outline: none; font-family: inherit; }
+    #prompt:focus { border-color: #1f6feb; }
+    #send { padding: 0 1.5rem; border-radius: 8px; border: none; background: #238636; color: #fff; font-weight: 600; cursor: pointer; font-size: 0.95rem; }
+    #send:disabled { opacity: 0.4; cursor: not-allowed; }
+    #send:hover:not(:disabled) { background: #2ea043; }
+
+    #progress { height: 3px; background: #30363d; width: 100%; }
+    #progress-bar { height: 100%; width: 0%; background: #1f6feb; transition: width 0.3s ease; }
+
+    #view-history { padding: 1.5rem; overflow-y: auto; }
+    .history-toolbar { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .history-toolbar button, .history-toolbar label { background: #238636; border: none; color: #fff; padding: 0.6rem 1.1rem; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+    .history-toolbar label { background: #21262d; border: 1px solid #30363d; font-weight: 500; }
+    .history-toolbar label:hover { border-color: #1f6feb; }
+    .history-toolbar input[type="file"] { display: none; }
+
+    .import-box { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 1rem; margin-bottom: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+    .import-box h3 { font-size: 0.95rem; font-weight: 600; color: #8b949e; }
+    .import-box textarea { width: 100%; min-height: 100px; padding: 0.75rem; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #e6edf3; font-family: ui-monospace, monospace; font-size: 0.85rem; resize: vertical; }
+    .import-box textarea:focus { border-color: #1f6feb; outline: none; }
+    .import-box button { align-self: flex-start; background: #1f6feb; border: none; color: #fff; padding: 0.55rem 1.1rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+    .import-box button:hover { background: #388bfd; }
+
+    #session-list { display: flex; flex-direction: column; gap: 0.75rem; }
+    .session-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 0.9rem 1.1rem; display: flex; align-items: center; gap: 1rem; }
+    .session-info { flex: 1; min-width: 0; }
+    .session-title { font-weight: 600; font-size: 0.95rem; color: #e6edf3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .session-meta { font-size: 0.8rem; color: #8b949e; margin-top: 0.25rem; }
+    .session-actions { display: flex; gap: 0.5rem; }
+    .btn-small { background: #21262d; border: 1px solid #30363d; color: #e6edf3; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
+    .btn-small:hover { border-color: #1f6feb; }
+    .btn-danger { color: #f85149; }
+    .btn-danger:hover { border-color: #f85149; }
+    .empty-state { text-align: center; color: #8b949e; padding: 2rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Qwen2.5-Coder 3B</h1>
+  <span id="status">Initializing…</span>
+  <nav class="tabs">
+    <button id="tab-chat" class="tab active">Chat</button>
+    <button id="tab-history" class="tab">History</button>
+  </nav>
+  <button id="new-chat" class="btn-secondary">+ New Chat</button>
+</header>
+
+<!-- === CHAT VIEW === -->
+<div id="view-chat" class="view active">
+  <div id="doc-bar">
+    <label for="file-input">📎 Attach file</label>
+    <input type="file" id="file-input" />
+    <span id="doc-info">No file attached · supports PDF, DOCX, XLSX, HTML, images (OCR), text/code</span>
+    <button id="clear-doc">✕ Clear</button>
+  </div>
+  <div id="progress"><div id="progress-bar"></div></div>
+  <div id="chat"></div>
+
+  <!-- Attachment chip: shows filename ONLY, never the content -->
+  <div id="attachment-bar">
+    <span class="attachment-chip">
+      📄 <span id="attachment-name">file</span>
+      <button id="attachment-remove" title="Remove attachment">✕</button>
+    </span>
+    <span id="attachment-meta"></span>
+  </div>
+
+  <div id="input-area">
+    <textarea id="prompt" rows="1" placeholder="Ask about your file or a coding question…"></textarea>
+    <button id="send" disabled>Send</button>
+  </div>
+</div>
+
+<!-- === HISTORY VIEW === -->
+<div id="view-history" class="view">
+  <div class="history-toolbar">
+    <button id="download-history">⬇ Download History (JSON)</button>
+    <label for="import-file">📁 Import JSON File</label>
+    <input type="file" id="import-file" accept=".json,application/json" />
+  </div>
+  <div class="import-box">
+    <h3>Or paste JSON history content</h3>
+    <textarea id="import-text" placeholder='Paste JSON here, e.g. {"sessions":[...]} or [...]'></textarea>
+    <button id="import-text-btn">Import from Text</button>
+  </div>
+  <div id="session-list"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+<script type="module">
+  import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const MODEL_ID = "Qwen2.5-Coder-3B-Instruct-q4f16_1-MLC";
+
+  // ============================================================
+  // IndexedDB helpers
+  // ============================================================
+  const DB_NAME = "qwen-coder-db";
+  const DB_VERSION = 1;
+  const STORE = "sessions";
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE)) {
+          db.createObjectStore(STORE, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+  async function dbPut(session) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put(session);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function dbGetAll() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function dbDelete(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // ============================================================
+  // App state
+  // ============================================================
+  let engine = null;
+  let currentSession = null;
+
+  // Attachment state: parsed file that gets injected into the outbound prompt.
+  // NOT shown in the UI except as a filename chip.
+  let attachment = null; // { name: string, text: string, charCount: number }
+
+  const statusEl   = document.getElementById("status");
+  const progressEl = document.getElementById("progress-bar");
+  const chatEl     = document.getElementById("chat");
+  const promptEl   = document.getElementById("prompt");
+  const sendEl     = document.getElementById("send");
+  const fileInput  = document.getElementById("file-input");
+  const docInfoEl  = document.getElementById("doc-info");
+  const clearDocBtn = document.getElementById("clear-doc");
+  const tabChat     = document.getElementById("tab-chat");
+  const tabHistory  = document.getElementById("tab-history");
+  const viewChat    = document.getElementById("view-chat");
+  const viewHistory = document.getElementById("view-history");
+  const newChatBtn  = document.getElementById("new-chat");
+  const downloadHistoryBtn = document.getElementById("download-history");
+  const importFileInput    = document.getElementById("import-file");
+  const importTextArea     = document.getElementById("import-text");
+  const importTextBtn      = document.getElementById("import-text-btn");
+  const sessionListEl      = document.getElementById("session-list");
+
+  const attachmentBar  = document.getElementById("attachment-bar");
+  const attachmentName = document.getElementById("attachment-name");
+  const attachmentMeta = document.getElementById("attachment-meta");
+  const attachmentRemove = document.getElementById("attachment-remove");
+
+  // ============================================================
+  // View switching
+  // ============================================================
+  function showView(name) {
+    viewChat.classList.toggle("active", name === "chat");
+    viewHistory.classList.toggle("active", name === "history");
+    tabChat.classList.toggle("active", name === "chat");
+    tabHistory.classList.toggle("active", name === "history");
+    if (name === "history") renderSessionList();
+  }
+  tabChat.addEventListener("click", () => showView("chat"));
+  tabHistory.addEventListener("click", () => showView("history"));
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || "";
+  }
+
+  function renderMessage(role, content) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    div.textContent = content;
+    chatEl.appendChild(div);
+    chatEl.scrollTop = chatEl.scrollHeight;
+    return div;
+  }
+  function renderGreeting() {
+    renderMessage("assistant",
+      "👋 Hi! I'm Qwen2.5-Coder 3B, running locally in your browser.\n" +
+      "Attach any file (PDF, DOCX, XLSX, images, text/code) and it will be sent invisibly alongside your prompt. Or just ask a coding question.");
+  }
+
+  // ============================================================
+  // Attachment UI
+  // ============================================================
+  function refreshAttachmentUI() {
+    if (attachment) {
+      attachmentBar.classList.add("visible");
+      attachmentName.textContent = attachment.name;
+      attachmentMeta.textContent = `${attachment.charCount.toLocaleString()} chars · will be sent with your next message`;
+      docInfoEl.textContent = `✅ "${attachment.name}" attached (${attachment.charCount.toLocaleString()} chars, hidden from view)`;
+      clearDocBtn.style.display = "inline-block";
+    } else {
+      attachmentBar.classList.remove("visible");
+      attachmentName.textContent = "file";
+      attachmentMeta.textContent = "";
+      docInfoEl.textContent = "No file attached · supports PDF, DOCX, XLSX, HTML, images (OCR), text/code";
+      clearDocBtn.style.display = "none";
+    }
+  }
+
+  function clearAttachment() {
+    attachment = null;
+    fileInput.value = "";
+    refreshAttachmentUI();
+  }
+
+  clearDocBtn.addEventListener("click", clearAttachment);
+  attachmentRemove.addEventListener("click", clearAttachment);
+
+  // ============================================================
+  // Session management
+  // ============================================================
+  function newId() {
+    return (crypto.randomUUID) ? crypto.randomUUID()
+      : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+  }
+  function createNewSession() {
+    currentSession = {
+      id: newId(), title: "New Chat",
+      createdAt: Date.now(), updatedAt: Date.now(), messages: []
+    };
+  }
+  async function saveMessage(role, content) {
+    if (!currentSession) createNewSession();
+    currentSession.messages.push({ role, content, timestamp: Date.now() });
+    currentSession.updatedAt = Date.now();
+    if (currentSession.title === "New Chat" && role === "user") {
+      currentSession.title = content.slice(0, 60) + (content.length > 60 ? "…" : "");
+    }
+    await dbPut(currentSession);
+  }
+  function loadSessionIntoChat(session) {
+    currentSession = session;
+    chatEl.innerHTML = "";
+    if (session.messages && session.messages.length > 0) {
+      for (const m of session.messages) renderMessage(m.role, m.content);
+    } else {
+      renderGreeting();
+    }
+    showView("chat");
+  }
+  newChatBtn.addEventListener("click", () => {
+    currentSession = null;
+    chatEl.innerHTML = "";
+    renderGreeting();
+    showView("chat");
+  });
+
+  // ============================================================
+  // History list
+  // ============================================================
+  async function renderSessionList() {
+    const sessions = await dbGetAll();
+    sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    sessionListEl.innerHTML = "";
+    if (sessions.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "No history yet. Start chatting to create sessions.";
+      sessionListEl.appendChild(empty);
+      return;
+    }
+    for (const s of sessions) {
+      const card = document.createElement("div");
+      card.className = "session-card";
+      const info = document.createElement("div");
+      info.className = "session-info";
+      const title = document.createElement("div");
+      title.className = "session-title";
+      title.textContent = s.title || "Untitled";
+      const meta = document.createElement("div");
+      meta.className = "session-meta";
+      const d = new Date(s.updatedAt || s.createdAt || Date.now());
+      meta.textContent = `${(s.messages && s.messages.length) || 0} messages · ${d.toLocaleString()}`;
+      info.appendChild(title); info.appendChild(meta);
+      const actions = document.createElement("div");
+      actions.className = "session-actions";
+      const openBtn = document.createElement("button");
+      openBtn.textContent = "Open"; openBtn.className = "btn-small";
+      openBtn.addEventListener("click", () => loadSessionIntoChat(s));
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "Delete"; delBtn.className = "btn-small btn-danger";
+      delBtn.addEventListener("click", async () => {
+        if (!confirm(`Delete session "${s.title}"?`)) return;
+        await dbDelete(s.id);
+        if (currentSession && currentSession.id === s.id) {
+          currentSession = null; chatEl.innerHTML = ""; renderGreeting();
+        }
+        renderSessionList();
+      });
+      actions.appendChild(openBtn); actions.appendChild(delBtn);
+      card.appendChild(info); card.appendChild(actions);
+      sessionListEl.appendChild(card);
+    }
+  }
+
+  // ============================================================
+  // Download / Import history
+  // ============================================================
+  downloadHistoryBtn.addEventListener("click", async () => {
+    try {
+      const sessions = await dbGetAll();
+      const payload = {
+        app: "qwen-coder-3b-browser", version: 1,
+        exportedAt: new Date().toISOString(), sessions
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      a.download = `qwen-coder-history-${stamp}.json`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(err); alert("Failed to download history: " + err.message);
+    }
+  });
+
+  async function importSessionsFromJson(text) {
+    let data;
+    try { data = JSON.parse(text); }
+    catch (err) { throw new Error("Invalid JSON: " + err.message); }
+    let sessions;
+    if (Array.isArray(data)) sessions = data;
+    else if (data && Array.isArray(data.sessions)) sessions = data.sessions;
+    else throw new Error("JSON must be an array of sessions or an object containing 'sessions'.");
+    const existing = await dbGetAll();
+    const existingIds = new Set(existing.map(s => s.id));
+    let imported = 0;
+    for (const s of sessions) {
+      if (!s || typeof s !== "object") continue;
+      if (!s.id || existingIds.has(s.id)) s.id = newId();
+      if (!Array.isArray(s.messages)) s.messages = [];
+      if (!s.createdAt) s.createdAt = Date.now();
+      if (!s.updatedAt) s.updatedAt = s.createdAt;
+      if (!s.title) s.title = "Untitled";
+      await dbPut(s); existingIds.add(s.id); imported++;
+    }
+    return imported;
+  }
+
+  importFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const n = await importSessionsFromJson(text);
+      alert(`Imported ${n} session(s).`);
+      renderSessionList();
+    } catch (err) { console.error(err); alert("Import failed: " + err.message); }
+    finally { importFileInput.value = ""; }
+  });
+
+  importTextBtn.addEventListener("click", async () => {
+    const text = importTextArea.value.trim();
+    if (!text) { alert("Paste some JSON first."); return; }
+    try {
+      const n = await importSessionsFromJson(text);
+      importTextArea.value = ""; alert(`Imported ${n} session(s).`);
+      renderSessionList();
+    } catch (err) { console.error(err); alert("Import failed: " + err.message); }
+  });
+
+  // ============================================================
+  // WebLLM init — model weights in IndexedDB
+  // ============================================================
+  (async () => {
+    try {
+      setStatus("Loading model…", "loading");
+      engine = await webllm.CreateMLCEngine(MODEL_ID, {
+        useIndexedDBCache: true,
+        initProgressCallback: (report) => {
+          progressEl.style.width = `${Math.round(report.progress * 100)}%`;
+          setStatus(`Loading ${Math.round(report.progress * 100)}%`, "loading");
+        },
+      });
+      progressEl.style.width = "100%";
+      setStatus("Model ready", "ready");
+      sendEl.disabled = false;
+    } catch (err) {
+      console.error(err);
+      setStatus("Failed to load model", "error");
+      renderMessage("assistant",
+        "⚠️ Could not load the model. Use a WebGPU-enabled browser (Chrome/Edge 113+) and serve this page via HTTPS or localhost.");
+    }
+  })();
+
+  // ============================================================
+  // Universal file parser
+  // ============================================================
+  const TEXT_EXTENSIONS = new Set([
+    "txt","md","markdown","rst","csv","tsv","json","xml","yaml","yml",
+    "js","mjs","cjs","jsx","ts","tsx","py","java","c","cc","cpp","cxx",
+    "h","hpp","go","rs","rb","php","pl","sh","bash","zsh","fish",
+    "css","scss","sass","less","sql","log","ini","conf","cfg","env",
+    "toml","tex","srt","vtt","gitignore"
+  ]);
+  const IMAGE_EXTENSIONS = new Set(["png","jpg","jpeg","gif","bmp","webp","tiff","tif"]);
+  const SPREADSHEET_EXTENSIONS = new Set(["xlsx","xls","ods"]);
+
+  async function extractPdfText(arrayBuffer) {
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let fullText = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const pageText = content.items.map((item) => item.str).join(" ");
+      fullText += pageText + "\n\n";
+    }
+    return fullText.trim();
+  }
+
+  async function extractDocxText(arrayBuffer) {
+    const result = await mammoth.extractRawText({ arrayBuffer });
+    return result.value.trim();
+  }
+
+  async function extractXlsxText(arrayBuffer) {
+    if (typeof XLSX === "undefined") throw new Error("SheetJS library not loaded.");
+    const wb = XLSX.read(arrayBuffer, { type: "array" });
+    let fullText = "";
+    for (const sheetName of wb.SheetNames) {
+      const sheet = wb.Sheets[sheetName];
+      const csv = XLSX.utils.sheet_to_csv(sheet);
+      fullText += `--- Sheet: ${sheetName} ---\n${csv}\n\n`;
+    }
+    return fullText.trim();
+  }
+
+  function stripHtml(html) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+    doc.querySelectorAll("script, style").forEach((el) => el.remove());
+    return (doc.body.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  let tesseractLoadingPromise = null;
+  function ensureTesseract() {
+    if (typeof Tesseract !== "undefined") return Promise.resolve();
+    if (tesseractLoadingPromise) return tesseractLoadingPromise;
+    tesseractLoadingPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Failed to load Tesseract.js"));
+      document.head.appendChild(script);
+    });
+    return tesseractLoadingPromise;
+  }
+
+  async function extractImageText(file) {
+    await ensureTesseract();
+    docInfoEl.textContent = `Running OCR on "${file.name}" (first time may download language data)…`;
+    const worker = await Tesseract.createWorker("eng");
+    try {
+      const { data: { text } } = await worker.recognize(file);
+      return (text || "").trim();
+    } finally {
+      await worker.terminate();
+    }
+  }
+
+  function isLikelyText(str) {
+    if (!str || str.length === 0) return false;
+    const sample = str.slice(0, 8000);
+    let printable = 0;
+    for (let i = 0; i < sample.length; i++) {
+      const c = sample.charCodeAt(i);
+      if ((c >= 32 && c < 127) || c === 10 || c === 13 || c === 9 || c >= 160) printable++;
+    }
+    return printable / sample.length > 0.85;
+  }
+
+  async function parseFile(file) {
+    const lower = file.name.toLowerCase();
+    const ext = lower.includes(".") ? lower.split(".").pop() : "";
+    const bareName = lower;
+    if (bareName === "dockerfile" || bareName === "makefile" || bareName === "readme") {
+      return new TextDecoder("utf-8", { fatal: false }).decode(await file.arrayBuffer());
+    }
+    if (ext === "pdf") return await extractPdfText(await file.arrayBuffer());
+    if (ext === "docx" || ext === "doc") {
+      try { return await extractDocxText(await file.arrayBuffer()); }
+      catch (e) { if (ext === "docx") throw e; }
+    }
+    if (SPREADSHEET_EXTENSIONS.has(ext)) return await extractXlsxText(await file.arrayBuffer());
+    if (ext === "html" || ext === "htm") return stripHtml(new TextDecoder().decode(await file.arrayBuffer()));
+    if (IMAGE_EXTENSIONS.has(ext)) return await extractImageText(file);
+    if (TEXT_EXTENSIONS.has(ext)) {
+      return new TextDecoder("utf-8", { fatal: false }).decode(await file.arrayBuffer());
+    }
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(await file.arrayBuffer());
+    if (isLikelyText(text)) return text;
+    throw new Error(`Cannot extract text from .${ext || "(no extension)"} file.`);
+  }
+
+  // ============================================================
+  // File upload handler — stores parsed text as invisible attachment
+  // ============================================================
+  fileInput.addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    docInfoEl.textContent = `Parsing "${file.name}"…`;
+    clearDocBtn.style.display = "none";
+    try {
+      const extracted = await parseFile(file);
+      if (!extracted || extracted.trim().length < 5) {
+        throw new Error("Could not extract meaningful text from this file.");
+      }
+      attachment = {
+        name: file.name,
+        text: extracted,
+        charCount: extracted.length
+      };
+      refreshAttachmentUI();
+      // Subtle system note — filename only, NEVER the content
+      renderMessage("system", `📎 File attached: "${file.name}" (${extracted.length.toLocaleString()} chars). Its content will be sent with your next message.`);
+    } catch (err) {
+      console.error(err);
+      docInfoEl.textContent = `❌ Error: ${err.message}`;
+      renderMessage("assistant", `⚠️ Failed to parse file: ${err.message}`);
+    }
+  });
+
+  // ============================================================
+  // Build the outbound prompt
+  // Format (when attachment present):
+  //   File: <name>
+  //   Content: <parsed text>
+  //
+  //   Prompt: <user prompt>
+  // If prompt is empty, just the File/Content block is sent.
+  // If no attachment, just the prompt is sent.
+  // ============================================================
+  function buildOutboundPrompt(userPrompt) {
+    const hasAttach = attachment && attachment.text;
+    const hasPrompt = userPrompt && userPrompt.length > 0;
+
+    if (!hasAttach) return userPrompt;
+
+    let out = `File: ${attachment.name}\nContent: ${attachment.text}\n`;
+    if (hasPrompt) {
+      out += `\nPrompt: ${userPrompt}`;
+    }
+    return out;
+  }
+
+  // ============================================================
+  // Send prompt
+  // ============================================================
+  async function sendPrompt() {
+    const userText = promptEl.value.trim();
+    const hasAttach = !!(attachment && attachment.text);
+
+    // Send if there's a prompt OR an attachment (even if prompt is empty).
+    if ((!userText && !hasAttach) || !engine) return;
+
+    // Clear the visible input box — the attachment's content is not in it anyway.
+    promptEl.value = "";
+
+    if (!currentSession) createNewSession();
+
+    // What the user sees in the chat bubble:
+    // - If there's a prompt: the prompt text only.
+    // - If prompt is empty but attachment exists: a small note, not the content.
+    const visibleUserText = userText || "(file only, no prompt)";
+    renderMessage("user", visibleUserText);
+    await saveMessage("user", visibleUserText);
+
+    // What the model actually receives:
+    const outbound = buildOutboundPrompt(userText);
+
+    const assistantDiv = renderMessage("assistant", "…");
+    sendEl.disabled = true;
+
+    try {
+      const messages = [{
+        role: "system",
+        content: "You are a helpful coding assistant. If a file is attached, its content appears inline before the user's prompt. Provide clear, concise answers with code examples when relevant."
+      }];
+
+      const prior = currentSession.messages.slice(0, -1);
+      for (const m of prior) {
+        if (m.role === "user" || m.role === "assistant") {
+          messages.push({ role: m.role, content: m.content });
+        }
+      }
+
+      // The outbound message (file content + prompt) is what the model sees.
+      messages.push({ role: "user", content: outbound });
+
+      const chunks = await engine.chat.completions.create({
+        messages, temperature: 0.2, stream: true,
+      });
+
+      let full = "";
+      for await (const chunk of chunks) {
+        const delta = chunk.choices[0]?.delta?.content || "";
+        full += delta;
+        assistantDiv.textContent = full;
+        chatEl.scrollTop = chatEl.scrollHeight;
+      }
+      await saveMessage("assistant", full);
+    } catch (err) {
+      console.error(err);
+      assistantDiv.textContent = "⚠️ Error generating response.";
+    } finally {
+      sendEl.disabled = false;
+    }
+  }
+
+  sendEl.addEventListener("click", sendPrompt);
+  promptEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendPrompt(); }
+  });
+
+  // ============================================================
+  // Initial state
+  // ============================================================
+  renderGreeting();
+  refreshAttachmentUI();
+</script>
+
+</body>
+</html>
